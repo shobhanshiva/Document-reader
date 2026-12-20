@@ -11,9 +11,6 @@ on:
       - main
   workflow_dispatch:
 
-env:
-  PROJECT_DIR: "."
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,25 +28,38 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Verify Gradle project files
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Unzip docfree-java-android-starter.zip and locate Gradle root
+        id: project
         run: |
-          if [ ! -f "gradlew" ]; then
-            echo "ERROR: gradlew not found in $(pwd). Files present:"
-            ls -la
+          rm -rf build_src
+          unzip -q docfree-java-android-starter.zip -d build_src
+
+          SETTINGS_FILE=$(find build_src \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: No settings.gradle(.kts) found inside docfree-java-android-starter.zip. Contents:"
+            find build_src -maxdepth 4
             exit 1
           fi
-          chmod +x ./gradlew
+
+          ROOT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Gradle root: $ROOT_DIR"
+          echo "root_dir=$ROOT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew assembleDebug --stacktrace
+        working-directory: ${{ steps.project.outputs.root_dir }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.project.outputs.root_dir }}/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -57,4 +67,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          files: ${{ steps.project.outputs.root_dir }}/**/build/outputs/apk/debug/*.apk
